@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>空间杆系求解与铰点优化</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="mech-app" id="mechApp">
+
+  <!-- ===== 标题栏：品牌 / 编辑 / 文件 ===== -->
+  <header class="mech-titlebar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3.8 4 19h16L12 3.8Z"/>
+          <path d="M12 3.8l4.1 8.7M4 19l12.1-6.5M20 19l-3.9-6.5"/>
+          <circle cx="12" cy="3.8" r="1.75" fill="#fde047" stroke="none"/>
+          <circle cx="16.1" cy="12.5" r="1.5" fill="#e0f2fe" stroke="none"/>
+        </svg>
+      </span>
+      <span class="brand-title">空间杆系求解与铰点优化</span>
+      <span class="mode-tag">三维</span>
+      <span class="title-sep"></span>
+      <button id="btnUndo" class="cmd-btn" type="button" title="撤销">撤销</button>
+      <button id="btnRedo" class="cmd-btn" type="button" title="重做">重做</button>
+    </div>
+    <div class="titlebar-right">
+      <button id="btnImport" class="cmd-btn" type="button" title="导入工程文件">导入</button>
+      <button id="btnExport" class="cmd-btn" type="button" title="导出全部工作区为工程文件">导出</button>
+      <button id="btnFeedback" class="cmd-btn" type="button" title="反馈问题：查看并导出诊断日志">反馈</button>
+      <button id="btnTheme" class="btn ghost icon-btn theme-btn" type="button" title="切换到夜间模式" aria-label="切换白天/夜间模式" aria-pressed="false">
+        <svg class="ico-moon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.3A8.6 8.6 0 0 1 9.7 3.5a7 7 0 1 0 10.8 10.8Z"/></svg>
+        <svg class="ico-sun" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.55 1.55M17.05 17.05l1.55 1.55M18.6 5.4l-1.55 1.55M6.95 17.05 5.4 18.6"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ===== 主工作区：左（模型树/载荷与约束） | 属性 | 中（图形） | 右（求解结果/约束检查/铰点优化） ===== -->
+  <div class="mech-main" id="mechMain">
+
+    <!-- 左栏：模型树 | 载荷与约束 -->
+    <aside class="left-pane" id="leftPane">
+      <div class="pane-tabs" id="leftTabs" role="tablist" aria-label="模型与载荷">
+        <button class="pane-tab active" data-ltab="tree" type="button">模型树</button>
+        <button class="pane-tab" data-ltab="loads" type="button">载荷与约束</button>
+      </div>
+      <div class="left-body" id="leftBody">
+        <div class="left-view" id="treeView" data-lview="tree">
+          <div class="tree-filter">
+            <input id="outlineFilter" type="text" placeholder="筛选模型 / 构件 / 铰点" autocomplete="off" spellcheck="false">
+            <span class="pane-head-right" id="globalOriginInfo"></span>
+          </div>
+          <div id="outlineTree" class="outline-tree" role="tree"></div>
+        </div>
+        <div class="left-view" id="loadsView" data-lview="loads" hidden>
+          <div class="loads-pane" id="loadsPane">
+            <div class="loads-tools">
+              <button class="load-tool" data-tool="cylinder" type="button" title="依次点击两端铰点绘制二力杆">绘制二力杆</button>
+              <button class="load-tool" data-tool="load" type="button" title="在构件上单击添加外力">添加外力</button>
+              <button class="load-tool" data-tool="anchor" type="button" title="在空白处单击放置固定端">放置固定端</button>
+            </div>
+            <div class="tool-tip" id="toolTip"></div>
+            <div id="loadsList" class="loads-list"></div>
+            <div class="loads-sec accel-sec" id="accelDock">
+              <div class="loads-head"><label class="accel-title"><input id="accelEnable" type="checkbox" checked> 全局加速度</label><span class="accel-state" id="accelState">已启用</span></div>
+              <div class="accel-box">
+                <label class="loads-row">大小 <input id="gravityInput" type="number" step="0.001" value="9.80665"> <span class="unit">m/s²</span></label>
+                <div class="dir-mode">
+                  <label><input type="radio" name="dirMode" value="components" checked> 分量</label>
+                  <label><input type="radio" name="dirMode" value="angles"> 夹角</label>
+                </div>
+                <div id="dirComponents" class="dir-fields">
+                  <label>X <input id="gdirX" type="number" step="0.1" value="0"></label>
+                  <label>Y <input id="gdirY" type="number" step="0.1" value="0"></label>
+                  <label>Z <input id="gdirZ" type="number" step="0.1" value="-1"></label>
+                </div>
+                <div id="dirAngles" class="dir-fields" hidden>
+                  <label>∠X <input id="gangX" type="number" step="1" value="90"></label>
+                  <label>∠Y <input id="gangY" type="number" step="1" value="90"></label>
+                  <label>∠Z <input id="gangZ" type="number" step="1" value="180"></label>
+                </div>
+                <div class="mini accel-note">方向自动归一化；夹角为与 X / Y / Z 轴夹角（度）</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+    <div class="splitter" id="outlineSplitter" title="拖动调整模型树栏宽度"></div>
+
+    <!-- 属性栏：独立一栏，位于模型树栏右侧、图形窗口左侧 -->
+    <aside class="prop-pane" id="propPane">
+      <div class="prop-head"><span class="prop-title">属性</span><span class="prop-target" id="propTarget">工作区</span></div>
+      <div id="tabContent" class="tab-content"></div>
+    </aside>
+    <div class="splitter" id="propSplitter" title="拖动调整属性栏宽度"></div>
+
+    <!-- 中栏：图形窗口 -->
+    <main class="canvas-wrap" id="canvas-wrap">
+      <div class="geo-head">
+        <span class="geo-title">图形窗口</span>
+        <span id="geoMode" class="geo-mode">选择</span>
+        <span class="geo-head-spacer"></span>
+        <span id="geoStamp" class="geo-stamp"></span>
+      </div>
+      <div class="geo-stage" id="geoStage">
+        <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div class="canvas-bar">
+          <button id="btnZoomIn" class="btn ghost tiny" type="button" data-act="zoomin" title="放大">＋</button>
+          <button id="btnZoomOut" class="btn ghost tiny" type="button" data-act="zoomout" title="缩小">－</button>
+          <button class="btn ghost tiny" type="button" data-act="fit" title="适合视图">适合</button>
+          <button class="btn ghost tiny" type="button" data-act="home" title="主视图">主视</button>
+          <button id="btnShotCopy" class="btn ghost tiny" type="button" data-act="shot" title="截图并复制到剪贴板">截图</button>
+        </div>
+      </div>
+    </main>
+    <div class="splitter" id="rightSplitter" title="拖动调整右栏宽度"></div>
+
+    <!-- 右栏：并列标签页（求解结果 / 约束检查 / 铰点优化） -->
+    <aside class="right-pane" id="rightPane">
+      <div class="pane-tabs" id="rightTabs" role="tablist" aria-label="分析与优化">
+        <button class="pane-tab active" data-rtab="result" type="button">求解结果</button>
+        <button class="pane-tab" data-rtab="check" type="button">约束检查</button>
+        <button class="pane-tab" data-rtab="optimize" type="button">铰点优化</button>
+      </div>
+      <div class="right-body" id="rightBody">
+        <div id="rightContent" class="tab-content"></div>
+        <div id="optBody" class="tab-content" hidden></div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ===== 消息栏 ===== -->
+  <section class="messages-pane" id="messagesPane">
+    <div class="messages-head">
+      <span class="messages-title">消息</span>
+      <div class="messages-filters" id="messagesFilters">
+        <label><input type="checkbox" id="showErrors" checked> 错误 (<span id="errCount">0</span>)</label>
+        <label><input type="checkbox" id="showWarnings" checked> 警告 (<span id="warnCount">0</span>)</label>
+        <label><input type="checkbox" id="showInfo" checked> 提示 (<span id="infoCount">0</span>)</label>
+      </div>
+      <button class="head-btn" type="button" data-act="clear-messages" title="清空消息">清空</button>
+      <button class="head-btn" type="button" data-act="toggle-messages" title="收起 / 展开消息栏">✕</button>
+    </div>
+    <div class="messages-table" id="messagesTableView">
+      <div class="msg-row msg-thead"><span>内容</span><span>来源</span><span>时间</span></div>
+      <div id="messagesBody" class="messages-body"></div>
+    </div>
+  </section>
+
+  <!-- ===== 状态栏：含单位制与保留小数位（全程序唯一入口） ===== -->
+  <footer class="statusbar" id="statusbar">
+    <span id="canvasStatus" class="st-ready">就绪</span>
+    <button class="st-item" type="button" id="stMessages" data-act="toggle-messages" title="打开 / 收起消息栏">消息：<span id="stMsgSummary">无消息</span></button>
+    <span class="st-item" id="stSelection" title="当前选中对象">未选中</span>
+    <span id="canvasScale" class="st-item" title="当前缩放比例">缩放 100%</span>
+    <label class="st-unit">保留小数位 <select id="decimalSelect" class="st-select" title="数值显示小数位（0–5）">
+      <option value="0">0</option><option value="1" selected>1</option><option value="2">2</option>
+      <option value="3">3</option><option value="4">4</option><option value="5">5</option>
+    </select></label>
+    <span class="st-unit" id="stUnitsBox">单位 <select id="unitLength" class="st-select" title="长度单位"><option value="m">m</option><option value="mm">mm</option></select><select id="unitMass" class="st-select" title="质量单位"><option value="kg">kg</option><option value="t">t</option></select><select id="unitForce" class="st-select" title="力单位"><option value="N">N</option><option value="kN">kN</option></select></span>
+    <span class="st-spacer"></span>
+    <span class="st-hint">左键旋转 · 右键平移 · 滚轮缩放</span>
+  </footer>
+
+</div>
+
+<div id="ctxMenu" class="ctx-menu" hidden>
+  <div class="ctx-title">铰点</div>
+  <button class="ctx-item" data-ctx="origin">设为全局原点</button>
+  <button class="ctx-item" data-ctx="split">解除铰接</button>
+  <button class="ctx-item danger" data-ctx="delete">删除铰点</button>
+</div>
+
+<div id="tplMenu" class="ctx-menu" hidden>
+  <div class="ctx-title" id="tplMenuTitle">库项目</div>
+  <button class="ctx-item" data-tctx="edit">编辑</button>
+  <button class="ctx-item" data-tctx="rename">重命名</button>
+  <button class="ctx-item" data-tctx="saveas">另存新构件</button>
+  <button class="ctx-item danger" data-tctx="delete">删除</button>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<div id="dlgModal" class="modal" hidden>
+  <div class="modal-card dlg-card">
+    <div class="modal-head"><h2 id="dlgTitle"></h2></div>
+    <div class="dlg-body">
+      <div id="dlgMsg" class="dlg-msg"></div>
+      <input id="dlgInput" type="text" class="dlg-input" autocomplete="off">
+      <select id="dlgSelect" class="dlg-input" hidden></select>
+    </div>
+    <div class="dlg-actions">
+      <button id="dlgCancel" class="btn ghost">取消</button>
+      <button id="dlgOk" class="btn primary">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 添加构件：紧贴模型树「构件 ＋」按钮的小浮层（非模态、不遮罩、不灰化其他内容） -->
+<div id="tplPicker" class="tpl-pop" role="dialog" aria-label="添加构件" hidden>
+  <div class="pop-head">
+    <span class="pop-title">添加构件</span>
+    <button id="pickerClose" class="head-btn" type="button" title="关闭">✕</button>
+  </div>
+  <div class="pop-row">
+    <label for="tplHingeInput">铰点数</label>
+    <input id="tplHingeInput" type="number" min="2" max="64" step="1" placeholder="输入" autocomplete="off" spellcheck="false">
+    <button id="tplHingeAdd" class="pop-btn primary" type="button">添加</button>
+  </div>
+  <div id="templateList" class="pop-custom"></div>
+  <div class="pop-foot">
+    <button id="tplCustomBtn" class="pop-btn" type="button" data-tpl="__custom__">自定义…</button>
+    <button id="tplCustomAbort" class="pop-btn ghost" type="button" hidden>放弃</button>
+    <span class="mini" id="libHint">点击即添加</span>
+  </div>
+</div>
+
+<!-- 添加工作区：紧贴模型树「工作区 ＋」按钮的小浮层（与添加构件一致的非模态浮层） -->
+<div id="wsPicker" class="tpl-pop ws-pop" role="dialog" aria-label="添加工作区" hidden>
+  <div class="pop-head">
+    <span class="pop-title">添加工作区</span>
+    <button id="wsPickerClose" class="head-btn" type="button" title="关闭">✕</button>
+  </div>
+  <div class="pop-row">
+    <label for="wsNameInput">名称</label>
+    <input id="wsNameInput" type="text" placeholder="留空自动命名" autocomplete="off" spellcheck="false">
+    <button id="wsNameAdd" class="pop-btn primary" type="button">添加</button>
+  </div>
+  <div class="mini pop-note">回车或点「添加」即创建并切换过去</div>
+</div>
+
+<!-- 模型树右键菜单：构件 / 工作区 / 组件 -->
+<div id="treeMenu" class="ctx-menu" hidden>
+  <div class="ctx-title" id="treeMenuTitle">构件</div>
+  <button class="ctx-item" data-tmact="rename">重命名</button>
+  <button class="ctx-item" data-tmact="copy">复制</button>
+  <button class="ctx-item" data-tmact="group">组合为组件</button>
+  <button class="ctx-item" data-tmact="ungroup">解除组件</button>
+  <button class="ctx-item" data-tmact="saveTpl">保存为模板…</button>
+  <button class="ctx-item danger" data-tmact="delete">删除</button>
+</div>
+
+<!-- 组合为组件：勾选成员的小浮层（右键构件 → 组合为组件） -->
+<div id="groupPicker" class="tpl-pop group-pop" role="dialog" aria-label="组合为组件" hidden>
+  <div class="pop-head">
+    <span class="pop-title">组合为组件</span>
+    <button id="groupPickerClose" class="head-btn" type="button" title="关闭">✕</button>
+  </div>
+  <div id="groupPickerList" class="group-pop-list"></div>
+  <div class="pop-foot">
+    <span class="mini" id="groupPickerHint">勾选至少 2 个构件</span>
+    <button id="groupPickerOk" class="pop-btn primary" type="button">组合</button>
+  </div>
+</div>
+
+<!-- 反馈：诊断日志（自动记录运行环境 / 规模计数 / 消息 / 异常与操作）+ GitHub Issue 入口 -->
+<div id="feedbackModal" class="modal" hidden>
+  <div class="modal-card feedback-card">
+    <div class="modal-head">
+      <h2>反馈与诊断信息</h2>
+      <button id="feedbackClose" class="head-btn" type="button" title="关闭">✕</button>
+    </div>
+    <div class="feedback-body">
+      <div class="mini" id="feedbackHint"></div>
+      <textarea id="feedbackText" class="feedback-text" readonly spellcheck="false" aria-label="诊断信息"></textarea>
+      <div class="feedback-row">
+        <label for="feedbackRepo">GitHub 仓库</label>
+        <input id="feedbackRepo" type="text" placeholder="https://github.com/用户名/仓库名" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="mini" id="feedbackMeta"></div>
+    </div>
+    <div class="dlg-actions feedback-actions">
+      <button id="feedbackClear" class="btn ghost small" type="button" title="清空已记录的操作与异常日志">清空记录</button>
+      <span class="fb-spacer"></span>
+      <button id="feedbackDownload" class="btn small" type="button">下载日志</button>
+      <button id="feedbackCopy" class="btn small primary" type="button">复制诊断信息</button>
+      <button id="feedbackIssue" class="btn small" type="button" hidden>提交到 GitHub</button>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="fileInput" accept="application/json,.json" hidden>
+
+<script src="js/core/linalg.js"></script>
+<script src="js/core/units.js"></script>
+<script src="js/core/vec3.js"></script>
+<script src="js/core/model.js"></script>
+<script src="js/core/solver.js"></script>
+<script src="js/core/constraintCheck.js"></script>
+<script src="js/core/optimizer.js"></script>
+<script src="js/core/render3d.js"></script>
+<script src="js/core/persistence.js"></script>
+<script src="js/core/diagLog.js"></script>
+<script src="js/ui/state.js"></script>
+<script src="js/ui/dialog.js"></script>
+<script src="js/ui/canvas.js"></script>
+<script src="js/ui/panels.js"></script>
+<script src="js/ui/workbench.js"></script>
+<script src="js/ui/constraintPanel.js"></script>
+<script src="js/ui/optimizerPanel.js"></script>
+<script src="js/ui/feedback.js"></script>
+<script src="js/ui/app.js"></script>
+</body>
+</html>
